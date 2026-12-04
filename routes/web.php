@@ -22,7 +22,15 @@ return [
 
     'sales-order' => [
         'title' => 'Lập đơn hàng bán',
+        'controller' => App\Controllers\SalesOrderController::class,
+        'action' => 'index',
         'view' => 'sales/create-order.php',
+    ],
+
+    'sales-order-save' => [
+        'title' => 'Lưu đơn hàng bán',
+        'controller' => App\Controllers\SalesOrderController::class,
+        'action' => 'store',
     ],
 
     'payment-reconciliation' => [
