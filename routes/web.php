@@ -36,6 +36,12 @@ return [
         'action' => 'index',
     ],
 
+    'stock-receipt' => [
+        'title' => 'Xác nhận nhập kho',
+        'controller' => App\Controllers\StockReceiptController::class,
+        'action' => 'index',
+    ],
+
     'sales-report' => [
         'title' => 'Báo cáo doanh số theo nhân viên',
         'controller' => App\Controllers\SalesReportController::class,

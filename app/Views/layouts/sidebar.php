@@ -6,6 +6,7 @@
         <a href="index.php?page=sales-order">Lập đơn hàng bán</a>
         <a href="index.php?page=payment-reconciliation">Phiếu thu / đối soát</a>
         <a href="index.php?page=stock-transfer">Chuyển kho</a>
+        <a href="index.php?page=stock-receipt">Nhập kho</a>
         <a href="index.php?page=sales-report">Báo cáo doanh số</a>
         <a href="index.php?page=role-permission">Phân quyền tài khoản</a>
         <a href="index.php?page=login">Đăng nhập (mẫu)</a>
