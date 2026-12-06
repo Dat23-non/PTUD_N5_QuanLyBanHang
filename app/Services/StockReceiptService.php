@@ -4,7 +4,6 @@ declare(strict_types=1);
 namespace App\Services;
 
 use App\Models\StockReceipt;
-use App\Models\StockTransfer;
 use DomainException;
 use PDO;
 use PDOException;
@@ -37,15 +36,27 @@ final class StockReceiptService
             }
             $receipt = $id ? $model->header($id, $distributor, true) : null;
             if ($id && (!$receipt || $receipt['trang_thai'] !== 'NHAP' || $receipt['kho_trang_thai'] !== 'HOAT_DONG')) {
-                throw new DomainException('Chỉ sửa được phiếu Nháp tại Kho tổng đang hoạt động.');
+                throw new DomainException('Chỉ sửa được phiếu Nháp có kho nhận đang hoạt động.');
             }
-            $number = $receipt['so_phieu_nhap'] ?? ($local ? 'DEVKHO-PN-' : 'PN-');
+            $enteredNumber = trim((string) ($input['number'] ?? ''));
+            $number = $receipt['so_phieu_nhap'] ?? $enteredNumber;
+            if (!$receipt) {
+                if ($number === '') {
+                    throw new DomainException('Nhập số phiếu nhập kho.');
+                }
+                if ($local) {
+                    $number = 'DEVKHO-' . (strncasecmp($number, 'DEVKHO-', 7) === 0 ? substr($number, 7) : $number);
+                }
+                if (!preg_match('/\A[A-Za-z0-9][A-Za-z0-9_.-]{0,29}\z/', $number) || strcasecmp($number, 'DEVKHO-') === 0) {
+                    throw new DomainException('Số phiếu chỉ dùng chữ không dấu, số, dấu chấm, gạch ngang hoặc gạch dưới. Tối đa ' . ($local ? '23' : '30') . ' ký tự.');
+                }
+            }
             $orderNumber = trim((string) ($receipt['so_don_nhap'] ?? $input['order']));
-            $this->checkLocalScope($local, $number, $orderNumber);
-            $reference = $model->reference($orderNumber, $distributor, true);
+            $reference = $model->reference($orderNumber, $distributor, true, $local && !$receipt);
             if (!$reference) {
                 throw new DomainException('Chứng từ tham chiếu phải là đơn nhập đã ghi nhận của cùng nhà phân phối.');
             }
+            $this->checkLocalScope($local, $number, $reference['so_don_nhap']);
             $orderId = (int) $reference['don_nhap_hang_id'];
             $available = array_column($model->referenceLines($orderId, true), null, 'chi_tiet_don_nhap_hang_id');
             $lines = [];
@@ -76,14 +87,11 @@ final class StockReceiptService
                 $before = ['date'=>$receipt['ngay_nhap'], 'note'=>$receipt['ghi_chu'], 'lines'=>$model->lines($id, true)];
                 $model->updateDraft($id, $date, $note);
             } else {
-                $warehouses = (new StockTransfer($this->db))->sourceWarehouses($distributor, true);
+                $warehouses = $model->mainWarehouses($distributor, true);
                 if (count($warehouses) !== 1) {
-                    throw new DomainException('Nhà phân phối cần có đúng một Kho tổng đang hoạt động.');
+                    throw new DomainException('Nhà phân phối cần có đúng một Kho Tổng đang hoạt động.');
                 }
-                // Cấp số từ ID do DB sinh, tránh hai form cùng lấy số phiếu tiếp theo.
-                $temporary = 'TMP-' . bin2hex(random_bytes(10));
-                $id = $model->createDraft($temporary, (int) $warehouses[0]['kho_id'], $orderId, $date, $note, $accountId);
-                $this->assignNumber($model, $id, $number);
+                $id = $model->createDraft($number, (int) $warehouses[0]['kho_id'], $orderId, $date, $note, $accountId);
             }
             foreach ($lines as $line) {
                 $model->addDraftLine($id, $line);
@@ -108,21 +116,6 @@ final class StockReceiptService
         }
     }
 
-    private function assignNumber(StockReceipt $model, int $id, string $prefix): void
-    {
-        $base = $prefix . str_pad((string) $id, 2, '0', STR_PAD_LEFT);
-        for ($attempt = 1; ; $attempt++) {
-            try {
-                $model->assignDraftNumber($id, $attempt === 1 ? $base : $base . '-' . $attempt);
-                return;
-            } catch (PDOException $error) {
-                if (($error->errorInfo[1] ?? null) !== 1062 || $attempt >= 5) {
-                    throw $error;
-                }
-            }
-        }
-    }
-
     public static function validDate(string $date): bool
     {
         return preg_match('/\A(\d{4})-(\d{2})-(\d{2})\z/', $date, $parts) === 1
@@ -131,7 +124,7 @@ final class StockReceiptService
 
     private function checkLocalScope(bool $local, string $number, string $order): void
     {
-        if ($local && (!str_starts_with($number, 'DEVKHO-') || !str_starts_with($order, 'DEVKHO-'))) {
+        if ($local && (strncasecmp($number, 'DEVKHO-', 7) !== 0 || strncasecmp($order, 'DEVKHO-', 7) !== 0)) {
             throw new DomainException('Thử trên localhost chỉ áp dụng cho phiếu và đơn tham chiếu có mã DEVKHO-.');
         }
     }
@@ -162,7 +155,7 @@ final class StockReceiptService
             $this->checkLocalScope($local, $receipt['so_phieu_nhap'], $receipt['so_don_nhap'] ?? '');
             if ($receipt['kho_trang_thai'] !== 'HOAT_DONG' || $receipt['don_trang_thai'] !== 'DA_GHI_NHAN'
                 || (int) $receipt['don_npp'] !== $distributorId) {
-                throw new DomainException('Kiểm tra lại Kho tổng và đơn nhập hàng tham chiếu đã ghi nhận của nhà phân phối.');
+                throw new DomainException('Kiểm tra lại kho nhận và đơn nhập hàng tham chiếu đã ghi nhận của nhà phân phối.');
             }
             $lines = $model->lines($receiptId, true);
             if (!$lines) {
@@ -173,10 +166,12 @@ final class StockReceiptService
                 if ($line['so_luong_thuc_nhap'] < 0 || $line['so_luong_khuyen_mai'] < 0 || $line['he_so_quy_doi'] <= 0) {
                     throw new DomainException('Số lượng và hệ số quy đổi không hợp lệ cho ' . $line['ma_hang'] . '.');
                 }
-                if ($line['chi_tiet_don_nhap_hang_id'] !== null
-                    && ((int) $line['dong_don_id'] !== (int) $receipt['don_nhap_hang_id']
-                    || (int) $line['dong_hang_id'] !== (int) $line['hang_hoa_id'])) {
-                    throw new DomainException('Dòng hàng không khớp chứng từ tham chiếu: ' . $line['ma_hang'] . '.');
+                if ($line['chi_tiet_don_nhap_hang_id'] === null
+                    || (int) $line['dong_don_id'] !== (int) $receipt['don_nhap_hang_id']
+                    || (int) $line['dong_hang_id'] !== (int) $line['hang_hoa_id']
+                    || (int) $line['dong_don_dvt'] !== (int) $line['don_vi_tinh_id']
+                    || $line['dong_don_he_so'] !== $line['he_so_quy_doi']) {
+                    throw new DomainException('Dòng ' . $line['ma_hang'] . ' không khớp dòng đơn, mặt hàng, đơn vị hoặc hệ số quy đổi. Hãy kiểm tra và lưu lại phiếu Nháp.');
                 }
                 $milli = $this->quantityMilli($line);
                 $productId = (int) $line['hang_hoa_id'];

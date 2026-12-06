@@ -39,7 +39,7 @@ final class StockReceiptController extends Controller
         $data = [
             'pageTitle' => 'Nhập kho', 'screen' => $screen, 'filters' => $filters, 'id' => $id,
             'receipts' => [], 'receipt' => null, 'lines' => [], 'reference' => null, 'orderLines' => [], 'orders' => [],
-            'reportRows' => [], 'options' => [], 'warehouse' => 'Kho Tổng', 'actorReady' => false,
+            'reportRows' => [], 'reportRequested' => false, 'options' => [], 'warehouse' => null, 'actorReady' => false,
             'localPreview' => !$account && $accountId > 0, 'canWrite' => $canWrite, 'error' => null,
             'csrf' => $_SESSION['stock_receipt_csrf'], 'success' => null,
             'form' => $this->draftInput($method === 'POST' ? $_POST : $_GET),
@@ -61,7 +61,6 @@ final class StockReceiptController extends Controller
                     $data['error'] = 'Cần tài khoản thủ kho đang hoạt động.';
                 } else {
                     $data['actorReady'] = true;
-                    $data['warehouse'] = (new \App\Models\StockTransfer($db))->sourceWarehouses($distributor)[0]['ten_kho'] ?? 'Kho Tổng';
                     if ($method === 'POST') {
                         $this->save($data, new StockReceiptService($db), $accountId, $id, !$account);
                     }
@@ -105,6 +104,12 @@ final class StockReceiptController extends Controller
         } catch (DomainException $error) {
             http_response_code(422);
             $data['error'] = $error->getMessage();
+        } catch (Throwable $error) {
+            http_response_code(503);
+            $data['error'] = $data['screen'] === 'confirm'
+                ? 'Không thể hoàn tất nhập kho. Vui lòng tải lại phiếu và thử lại.'
+                : 'Không thể lưu phiếu nhập kho. Vui lòng thử lại.';
+            error_log('Stock receipt save failed: ' . $error->getCode());
         }
     }
 
@@ -114,9 +119,23 @@ final class StockReceiptController extends Controller
         $filters = $data['filters'];
         if ($screen === 'create') {
             $data['orders'] = $model->references($distributor, $data['localPreview']);
+            $warehouses = $model->mainWarehouses($distributor);
+            if (count($warehouses) === 1) {
+                $data['warehouse'] = $warehouses[0];
+            } else {
+                $data['error'] ??= 'Nhà phân phối cần có đúng một Kho Tổng đang hoạt động.';
+            }
         }
         if ($screen === 'report') {
             $data['options'] = $model->reportOptions($distributor);
+            $export = ($_GET['export'] ?? '') === 'csv';
+            $data['reportRequested'] = $export || ($_GET['run'] ?? '') === '1';
+            if (!$data['reportRequested']) {
+                return;
+            }
+            if ($filters['from'] === '' || $filters['to'] === '') {
+                throw new DomainException('Nhập cả từ ngày và đến ngày để xem báo cáo.');
+            }
         }
         if (in_array($screen, ['search','report'], true)) {
             foreach (['from','to'] as $key) {
@@ -135,7 +154,7 @@ final class StockReceiptController extends Controller
                 }
             }
             $data['reportRows'] = $model->report($distributor, array_intersect_key($filters, array_flip(['from','to','supplier','product'])));
-            if (($_GET['export'] ?? '') === 'csv') {
+            if ($export) {
                 $this->export($data['reportRows']);
             }
             return;
@@ -182,9 +201,11 @@ final class StockReceiptController extends Controller
             }
         }
         if ($order !== '') {
-            $data['reference'] = $model->reference($order, $distributor);
+            $data['reference'] = $model->reference($order, $distributor, local: $data['localPreview'] && !$receipt);
             if ($data['reference']) {
                 $data['orderLines'] = $model->referenceLines((int) $data['reference']['don_nhap_hang_id']);
+                $data['demoOrder'] = $screen === 'create' && $data['localPreview']
+                    && strncasecmp($data['reference']['so_don_nhap'], 'DEVKHO-', 7) === 0;
             } else {
                 $data['error'] ??= 'Không tìm thấy đơn nhập đã ghi nhận trong nhà phân phối.';
             }
@@ -208,7 +229,7 @@ final class StockReceiptController extends Controller
                 }
             }
         }
-        return ['order'=>$this->field($input,'order'),
+        return ['number'=>$this->field($input,'number'), 'order'=>$this->field($input,'order'),
             'date'=>$this->field($input,'date'), 'note'=>$this->field($input,'note'), 'lines'=>$lines];
     }
 
