@@ -7,6 +7,7 @@
         <a href="index.php?page=sales-order-search">Tìm kiếm đơn hàng</a>
         <a href="index.php?page=payment-reconciliation">Phiếu thu / đối soát</a>
         <a href="index.php?page=stock-transfer">Chuyển kho</a>
+        <a href="index.php?page=stock-receipt">Nhập kho</a>
         <a href="index.php?page=sales-report">Báo cáo doanh số</a>
         <a href="index.php?page=role-permission">Phân quyền tài khoản</a>
         <a href="index.php?page=login"><?= isset($_SESSION['tai_khoan_id']) ? 'Tài khoản / Đăng xuất' : 'Đăng nhập' ?></a>
