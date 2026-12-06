@@ -1,0 +1,25 @@
+.receipt-order-picker {position:relative;min-width:0;}
+.receipt-order-control {display:flex;align-items:stretch;}
+.receipt-order-picker [hidden] {display:none;}
+.receipt-order-control:has(.receipt-order-toggle:not([hidden])) input {min-width:0;border-radius:8px 0 0 8px;}
+.receipt-order-toggle {flex:none;margin-top:4px;padding:0 12px;border:1px solid #cfd5df;border-left:0;border-radius:0 8px 8px 0;background:#f3f7fb;color:#214563;font-weight:600;cursor:pointer;}
+.receipt-order-toggle:hover,.receipt-order-toggle[aria-expanded="true"] {background:#e5f1fa;}
+.receipt-order-toggle span {margin-left:3px;}
+.receipt-order-list {position:absolute;z-index:3;top:calc(100% + 5px);inset-inline:0;max-height:230px;overflow:auto;background:#fff;border:1px solid #ccd9e5;border-radius:8px;box-shadow:0 8px 24px #17344f24;}
+.receipt-order-option {display:grid;grid-template-columns:minmax(65px,.75fr) minmax(70px,1.4fr) auto;align-items:center;gap:10px;width:100%;padding:12px;border:0;border-bottom:1px solid #e5ebf1;background:#fff;text-align:left;color:#25384a;cursor:pointer;}
+.receipt-order-option strong,.receipt-order-option span {overflow-wrap:anywhere;}
+.receipt-order-option time,.receipt-order-empty {font-size:.82rem;color:#526779;}
+.receipt-order-option:hover,.receipt-order-option:focus-visible {background:#eef6fc;outline:2px solid #4589bb;outline-offset:-2px;}
+.receipt-order-empty {margin:0;padding:12px;}
+.receipt-reference-layout {display:grid;grid-template-columns:minmax(0,2fr) minmax(190px,1fr);gap:16px;}
+.receipt-draft {display:block;}
+.receipt-draft td input:not([type="checkbox"]) {min-width:90px;}
+.receipt-queue {margin-top:14px;display:grid;gap:6px;max-height:65vh;overflow:auto;}
+.receipt-queue a {display:grid;padding:10px;border:1px solid #e0e7ee;border-radius:6px;overflow-wrap:anywhere;}
+.receipt-queue a[aria-current],.receipt-queue a:hover {border-color:var(--warehouse-blue);background:#f1f8fe;}
+.receipt-metadata {display:grid;grid-template-columns:max-content minmax(0,1fr);gap:7px 16px;margin-bottom:12px;}
+.receipt-metadata dt,.receipt-queue small {color:var(--color-muted);}
+.receipt-metadata dd {margin:0;overflow-wrap:anywhere;}
+.receipt-confirm {margin-top:16px;}
+@media(max-width:950px){.receipt-reference-layout{grid-template-columns:1fr;}.receipt-queue{max-height:220px;}}
+@media(max-width:520px){.receipt-order-option{grid-template-columns:minmax(0,1fr) minmax(0,1fr);}.receipt-order-option time{grid-column:1/-1;}}

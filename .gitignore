@@ -1,6 +1,7 @@
 # Local configuration and secrets
 /config/database.php
 /config/stock-transfer.local.php
+/config/stock-receipt.local.php
 /database/backups/
 /database/*.local.sql
 .env
