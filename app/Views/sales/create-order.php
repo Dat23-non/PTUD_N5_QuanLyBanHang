@@ -1,21 +1,6 @@
 <?php
 
 declare(strict_types=1);
-if (session_status() !== PHP_SESSION_ACTIVE) {
-    session_start();
-}
-
-if (
-    !isset($_SESSION['sales_order_csrf'])
-    || !is_string($_SESSION['sales_order_csrf'])
-) {
-    $_SESSION['sales_order_csrf'] = bin2hex(random_bytes(32));
-}
-
-$csrfToken = $_SESSION['sales_order_csrf'];
-
-$flashMessage = $_SESSION['sales_order_flash'] ?? null;
-unset($_SESSION['sales_order_flash']);
 
 /*
  * UC-NVBH06 - Lap don hang ban
@@ -26,80 +11,12 @@ unset($_SESSION['sales_order_flash']);
  * va kiem tra ton kho, cong no truoc khi luu don hang that.
  */
 
-$loadError = is_string($loadError ?? null) ? $loadError : null;
-
-// Nếu Controller đã truyền dữ liệu thì dùng dữ liệu đó.
-// Nếu route mở trực tiếp View, tải dữ liệu qua Model như phương án tạm.
-$hasControllerData = is_array($customers ?? null)
-    && is_array($warehouses ?? null)
-    && is_array($products ?? null);
-
-if (!$hasControllerData) {
-    $customers = [];
-    $warehouses = [];
-    $products = [];
-    $selectedWarehouseId = null;
-
-    try {
-        $salesOrderModel = new \App\Models\SalesOrder();
-
-        // Lấy khách hàng và kho từ database.
-        $customers = $salesOrderModel->getActiveCustomers();
-        $warehouses = $salesOrderModel->getActiveWarehouses();
-
-        // Ưu tiên kho được chọn trên URL nếu mã kho hợp lệ.
-        $requestedWarehouse = $_GET['warehouse_id'] ?? null;
-
-        $requestedWarehouseId = is_scalar($requestedWarehouse)
-            ? filter_var(
-                (string) $requestedWarehouse,
-                FILTER_VALIDATE_INT,
-                ['options' => ['min_range' => 1]]
-            )
-            : false;
-
-        $activeWarehouseIds = array_map(
-            static fn(array $warehouse): int =>
-                (int) ($warehouse['kho_id'] ?? 0),
-            $warehouses
-        );
-
-        if (
-            $requestedWarehouseId !== false
-            && $requestedWarehouseId !== null
-            && $requestedWarehouseId > 0
-            && in_array(
-                (int) $requestedWarehouseId,
-                $activeWarehouseIds,
-                true
-            )
-        ) {
-            $selectedWarehouseId = (int) $requestedWarehouseId;
-        } elseif ($warehouses !== []) {
-            $selectedWarehouseId = (int) $warehouses[0]['kho_id'];
-        }
-
-        // Lấy hàng hóa theo kho được chọn.
-        if ($selectedWarehouseId !== null) {
-            $products = $salesOrderModel->getProductsWithStock(
-                $selectedWarehouseId
-            );
-        }
-    } catch (\Throwable $exception) {
-        error_log(
-            'Sales order data loading error: '
-            . $exception->getMessage()
-        );
-
-        $loadError =
-            'Không thể tải dữ liệu. Vui lòng kiểm tra kết nối database.';
-    }
-}
-
-// Đảm bảo các biến có đúng kiểu trước khi hiển thị.
 $customers = is_array($customers ?? null) ? $customers : [];
 $warehouses = is_array($warehouses ?? null) ? $warehouses : [];
 $products = is_array($products ?? null) ? $products : [];
+$loadError = is_string($loadError ?? null) ? $loadError : null;
+$csrfToken = is_string($csrfToken ?? null) ? $csrfToken : '';
+$flashMessage = is_array($flashMessage ?? null) ? $flashMessage : null;
 
 $selectedWarehouseId = isset($selectedWarehouseId)
     ? (int) $selectedWarehouseId
@@ -206,6 +123,28 @@ foreach ($warehouses as $warehouse) {
         padding: 6px 9px;
         background: #fff;
     }
+    .sales-order-page .customer-picker { margin: 8px 0 12px; }
+    .sales-order-page .customer-picker-panel { display:none; margin-top:10px; padding:12px; border:1px solid #cbd5e1; border-radius:7px; background:#f8fafc; }
+    .sales-order-page .customer-picker-panel.open { display:block; }
+    .sales-order-page .customer-search { width:100%; min-height:40px; padding:8px 11px; border:1px solid #94a3b8; border-radius:6px; background:#fff; }
+    .sales-order-page .customer-search-results { display:grid; gap:7px; max-height:250px; overflow:auto; margin-top:9px; }
+    .sales-order-page .customer-result { display:flex; justify-content:space-between; gap:12px; align-items:center; padding:10px 12px; border:1px solid #cbd5e1; border-radius:6px; background:#fff; color:#1e293b; text-align:left; cursor:pointer; }
+    .sales-order-page .customer-result:hover { border-color:#2864ed; background:#eff6ff; }
+    .sales-order-page .customer-result small { display:block; color:#64748b; }
+    .sales-order-page .customer-selected { margin-top:8px; padding:9px 11px; border-radius:6px; background:#dcfce7; color:#166534; }
+    .sales-order-page .customer-picker-empty { padding:10px; text-align:center; color:#64748b; }
+    .sales-order-page .customer-mode-options { display:flex; flex-wrap:wrap; gap:10px; margin:10px 0 14px; }
+    .sales-order-page .customer-mode-card { display:flex; align-items:center; gap:8px; padding:11px 14px; border:1px solid #cbd5e1; border-radius:7px; background:#fff; cursor:pointer; }
+    .sales-order-page .customer-mode-card:has(input:checked) { border-color:#2864ed; background:#eff6ff; color:#1d4ed8; }
+    .sales-order-page .customer-mode-card input { margin:0; }
+    .sales-order-page .customer-mode-panel { display:none; padding:12px; border:1px solid #cbd5e1; border-radius:7px; background:#f8fafc; }
+    .sales-order-page .customer-mode-panel.active { display:block; }
+    .sales-order-page .new-customer-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
+    .sales-order-page .new-customer-grid label { display:block; margin-bottom:5px; font-size:13px; font-weight:600; }
+    .sales-order-page .new-customer-grid input, .sales-order-page .new-customer-grid textarea { width:100%; min-height:38px; padding:8px 10px; border:1px solid #cbd5e1; border-radius:5px; background:#fff; }
+    .sales-order-page .new-customer-grid .full-width { grid-column:1/-1; }
+    .sales-order-page .customer-backend-note { margin-top:10px; padding:9px 11px; background:#fff7ed; border:1px solid #fdba74; border-radius:6px; color:#9a3412; font-size:12px; }
+    @media(max-width:700px){ .sales-order-page .new-customer-grid { grid-template-columns:1fr; } .sales-order-page .new-customer-grid .full-width { grid-column:auto; } }
 
     .sales-order-page .section-heading {
         margin: 20px 0 8px;
@@ -394,6 +333,28 @@ foreach ($warehouses as $warehouse) {
         font-weight: 700;
     }
 
+    .sales-order-page .product-picker {
+        display: none;
+        margin: 12px 0 16px;
+        padding: 14px;
+        border: 1px solid #cbd5e1;
+        border-radius: 8px;
+        background: #f8fafc;
+    }
+
+    .sales-order-page .product-picker.open { display: block; }
+    .sales-order-page .picker-search-label { display:block; margin-bottom:6px; font-weight:600; }
+    .sales-order-page .picker-search { width:100%; min-height:42px; padding:8px 12px; border:1px solid #94a3b8; border-radius:6px; }
+    .sales-order-page .picker-help { margin:6px 0 10px; color:#64748b; font-size:12px; }
+    .sales-order-page .picker-results { display:grid; gap:7px; max-height:280px; overflow:auto; }
+    .sales-order-page .picker-result { display:flex; justify-content:space-between; gap:12px; align-items:center; padding:10px 12px; border:1px solid #cbd5e1; border-radius:6px; background:#fff; color:#1e293b; text-align:left; cursor:pointer; }
+    .sales-order-page .picker-result:hover { border-color:#2864ed; background:#eff6ff; }
+    .sales-order-page .picker-result small { display:block; color:#64748b; }
+    .sales-order-page .picker-empty { padding:12px; color:#64748b; text-align:center; }
+    .sales-order-page .selected-count { margin:12px 0; padding:9px 11px; background:#dcfce7; color:#166534; border-radius:6px; font-size:13px; }
+    .sales-order-page .remove-product { padding:5px 9px; border:1px solid #ef4444; border-radius:5px; color:#b91c1c; background:#fff; cursor:pointer; }
+    .sales-order-page .sales-table .remove-cell { min-width:75px; }
+
     @media (max-width: 800px) {
         .sales-order-page .sales-steps {
             grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -423,35 +384,26 @@ foreach ($warehouses as $warehouse) {
             <?= $salesEscape($loadError) ?>
         </div>
     <?php endif; ?>
+
     <?php if (
-    is_array($flashMessage)
-    && is_string($flashMessage['message'] ?? null)
-): ?>
-    <div class="notice notice-info" role="status">
-        <?= $salesEscape($flashMessage['message']) ?>
-    </div>
-<?php endif; ?>
+        $flashMessage !== null
+        && isset($flashMessage['message'])
+        && is_string($flashMessage['message'])
+    ): ?>
+        <div class="notice <?= ($flashMessage['type'] ?? '') === 'success' ? 'notice-success' : 'notice-info' ?>" role="alert">
+            <?= $salesEscape($flashMessage['message']) ?>
+        </div>
+    <?php endif; ?>
 
     <div class="notice notice-info">
         Kho đang xem:
         <strong><?= $salesEscape($selectedWarehouseName) ?></strong>
     </div>
-    <form
-    id="sales-order-form"
-    method="post"
-    action="sales-order-save.php"
->
-    <input
-        type="hidden"
-        name="csrf_token"
-        value="<?= $salesEscape($csrfToken) ?>"
-    >
 
-    <input
-        type="hidden"
-        name="warehouse_id"
-        value="<?= (int) ($selectedWarehouseId ?? 0) ?>"
-    >
+    <form method="post" action="index.php?page=sales-order-save"
+          id="sales-order-form" accept-charset="UTF-8">
+        <input type="hidden" name="csrf_token" value="<?= $salesEscape($csrfToken) ?>">
+        <input type="hidden" name="warehouse_id" value="<?= (int) ($selectedWarehouseId ?? 0) ?>">
 
     <ol class="sales-steps" aria-label="Các bước lập đơn hàng">
         <li class="active">1. Chọn khách hàng</li>
@@ -465,186 +417,131 @@ foreach ($warehouses as $warehouse) {
     <section class="panel customer-panel">
         <div class="section-kicker">KHÁCH HÀNG</div>
 
-        <div class="customer-grid">
-            <div>
-                <label for="customer_id">Khách hàng</label>
+        <div class="customer-mode-options" role="radiogroup" aria-label="Cách thêm khách hàng">
+            <label class="customer-mode-card">
+                <input type="radio" name="customer_type" value="existing" checked>
+                <span>1. Khách hàng hiện có</span>
+            </label>
+            <label class="customer-mode-card">
+                <input type="radio" name="customer_type" value="external">
+                <span>2. Thêm khách hàng mới</span>
+            </label>
+        </div>
 
-                <select id="customer_id" name="customer_id">
-                    <option value="">-- Chọn khách hàng --</option>
-
-                    <?php foreach ($customers as $customer): ?>
-                        <option
-                            value="<?= (int) $customer['khach_hang_id'] ?>"
-                            data-credit-limit="<?= $salesEscape(
-                                $customer['han_muc_no'] ?? 0
-                            ) ?>"
-                            data-credit-days="<?= (int) (
-                                $customer['so_ngay_no'] ?? 0
-                            ) ?>"
-                        >
-                            <?= $salesEscape(
-                                $customer['ten_khach_hang'] ?? ''
-                            ) ?>
-                            —
-                            <?= $salesEscape(
-                                $customer['ma_khach_hang'] ?? ''
-                            ) ?>
-                        </option>
-                    <?php endforeach; ?>
-                </select>
-
+        <div class="customer-mode-panel active" id="existing-customer-panel">
+            <div class="customer-picker">
+                <input type="hidden" id="customer_id" name="customer_id" value="">
+                <button type="button" class="button button-outline" id="customer-picker-toggle" aria-expanded="false" aria-controls="customer-picker-panel">+ Tìm khách hàng nội bộ</button>
+                <div class="customer-selected" id="customer-selected" hidden></div>
+                <div class="customer-picker-panel" id="customer-picker-panel" aria-label="Tìm và chọn khách hàng">
+                    <label class="picker-search-label" for="customer-search">Tìm theo mã hoặc tên</label>
+                    <input type="search" id="customer-search" class="customer-search" autocomplete="off" placeholder="Nhập mã hoặc tên khách hàng...">
+                    <p class="picker-help">Bấm vào kết quả để sử dụng khách hàng cho đơn hàng.</p>
+                    <div class="customer-search-results" id="customer-search-results" aria-live="polite"></div>
+                </div>
                 <?php if ($customers === []): ?>
-                    <small class="muted">
-                        Chưa có khách hàng hoặc chưa tải được dữ liệu.
-                    </small>
+                    <small class="muted">Chưa có khách hàng nội bộ trong dữ liệu.</small>
                 <?php endif; ?>
             </div>
+        </div>
 
-            <div>
-                <span class="info-label">Hạn nợ</span>
-                <strong id="customer-credit-days">—</strong>
+        <div class="customer-mode-panel" id="new-customer-panel">
+            <p class="picker-help">Nhập thông tin khách hàng mới. Các trường có dấu * là bắt buộc.</p>
+            <div class="new-customer-grid">
+                <div>
+                    <label for="new_customer_name">Tên khách hàng *</label>
+                    <input id="new_customer_name" name="external_customer[ten_khach_hang]" type="text" maxlength="150" autocomplete="organization" placeholder="Tên khách hàng / doanh nghiệp">
+                </div>
+                <div>
+                    <label for="new_customer_phone">Số điện thoại *</label>
+                    <input id="new_customer_phone" name="external_customer[dien_thoai]" type="tel" maxlength="30" autocomplete="tel" placeholder="Số điện thoại liên hệ">
+                </div>
+                <div>
+                    <label for="new_customer_email">Email</label>
+                    <input id="new_customer_email" name="external_customer[email]" type="email" maxlength="150" autocomplete="email" placeholder="email@example.com">
+                </div>
+                <div class="full-width">
+                    <label for="new_customer_address">Địa chỉ</label>
+                    <textarea id="new_customer_address" name="external_customer[dia_chi]" rows="2" maxlength="500" placeholder="Địa chỉ khách hàng"></textarea>
+                </div>
+                <div>
+                    <label for="new_customer_credit_limit">Hạn mức nợ (VNĐ)</label>
+                    <input id="new_customer_credit_limit" name="external_customer[han_muc_no]" type="number" min="0" step="1" value="0">
+                </div>
+                <div>
+                    <label for="new_customer_credit_days">Số ngày nợ</label>
+                    <input id="new_customer_credit_days" name="external_customer[so_ngay_no]" type="number" min="0" max="365" step="1" value="0">
+                </div>
             </div>
+            <div class="customer-backend-note">Thông tin khách hàng mới được gửi đến máy chủ. Máy chủ sẽ tạo khách hàng và đơn hàng trong cùng giao dịch database; nếu tạo đơn thất bại, giao dịch sẽ được hoàn tác.</div>
+        </div>
 
-            <div>
-                <span class="info-label">Công nợ hiện tại</span>
-                <strong id="customer-current-debt">Chưa tính</strong>
-            </div>
-
-            <div>
-                <span class="info-label">Hạn mức nợ</span>
-                <strong id="customer-credit-limit">—</strong>
-            </div>
+        <div class="customer-grid" style="margin-top:14px">
+            <div><span class="info-label">Hạn nợ</span><strong id="customer-credit-days">—</strong></div>
+            <div><span class="info-label">Công nợ hiện tại</span><strong id="customer-current-debt">Chưa tính</strong></div>
+            <div><span class="info-label">Hạn mức nợ</span><strong id="customer-credit-limit">—</strong></div>
         </div>
     </section>
 
     <!-- CHI TIET HANG BAN -->
     <h2 class="section-heading">CHI TIẾT HÀNG BÁN</h2>
 
+    <button type="button" class="button button-outline" id="add-product-button" aria-expanded="false" aria-controls="product-picker">
+        + Thêm mặt hàng
+    </button>
+
+    <section class="product-picker" id="product-picker" aria-label="Tìm và thêm mặt hàng">
+        <label class="picker-search-label" for="product-search">Tìm mặt hàng theo mã hoặc tên</label>
+        <input type="search" id="product-search" class="picker-search" autocomplete="off" placeholder="Nhập mã hàng hoặc tên hàng...">
+        <p class="picker-help">Nhập từ khóa, sau đó bấm vào mặt hàng trong kết quả để thêm vào đơn.</p>
+        <div id="product-search-results" class="picker-results" aria-live="polite"></div>
+    </section>
+
+    <div class="selected-count" id="selected-product-count">Đã chọn: 0 mặt hàng</div>
+
     <div class="table-wrap">
         <table class="sales-table">
             <thead>
                 <tr>
-                    <th>STT</th>
-                    <th>Mã hàng</th>
-                    <th>Tên hàng</th>
-                    <th>Tồn khả dụng</th>
-                    <th>SL bán</th>
-                    <th>Đơn giá</th>
-                    <th>CK%</th>
-                    <th>Thuế</th>
-                    <th>Thành tiền</th>
+                    <th>STT</th><th>Mã hàng</th><th>Tên hàng</th><th>Tồn khả dụng</th>
+                    <th>SL bán</th><th>Đơn giá</th><th>CK%</th><th>Thuế</th><th>Thành tiền</th><th>Bỏ chọn</th>
                 </tr>
             </thead>
-
             <tbody id="sales-order-items">
                 <?php if ($products === []): ?>
-                    <tr>
-                        <td colspan="9" class="empty-row">
-                            Chưa có hàng hóa tại kho này.
-                        </td>
-                    </tr>
+                    <tr><td colspan="10" class="empty-row">Chưa có hàng hóa tại kho này.</td></tr>
                 <?php else: ?>
                     <?php foreach ($products as $index => $product): ?>
                         <?php
-                        $productId = (int) $product['hang_hoa_id'];
-
-                        $availableStock = (float) (
-                            $product['so_luong_kha_dung'] ?? 0
-                        );
-
-                        $unitPrice = (float) (
-                            $product['gia_le'] ?? 0
-                        );
-
-                        $taxRate = (float) (
-                            $product['thue_suat'] ?? 0
-                        );
+                        $productId = (int) ($product['hang_hoa_id'] ?? 0);
+                        $productCode = (string) ($product['ma_hang'] ?? '');
+                        $productName = (string) ($product['ten_hang'] ?? '');
+                        $availableStock = (float) ($product['so_luong_kha_dung'] ?? 0);
+                        $unitPrice = (float) ($product['gia_le'] ?? 0);
+                        $taxRate = (float) ($product['thue_suat'] ?? 0);
                         ?>
-
-                        <tr
-                            data-product-row
-                            data-stock="<?= $salesEscape(
-                                $availableStock
-                            ) ?>"
+                        <tr data-product-row data-selected="false" hidden
+                            data-product-id="<?= $productId ?>"
+                            data-code="<?= $salesEscape($productCode) ?>"
+                            data-name="<?= $salesEscape($productName) ?>"
+                            data-stock="<?= $salesEscape($availableStock) ?>"
                             data-price="<?= $salesEscape($unitPrice) ?>"
-                            data-tax-rate="<?= $salesEscape($taxRate) ?>"
-                        >
-                            <td><?= $index + 1 ?></td>
-
-                            <td>
-                                <?= $salesEscape(
-                                    $product['ma_hang'] ?? ''
-                                ) ?>
-                            </td>
-
+                            data-tax-rate="<?= $salesEscape($taxRate) ?>">
+                            <td class="js-row-number">—</td>
+                            <td><?= $salesEscape($productCode) ?></td>
                             <td class="text-left">
-                                <?= $salesEscape(
-                                    $product['ten_hang'] ?? ''
-                                ) ?>
+                                <?= $salesEscape($productName) ?>
                                 <?php if (!empty($product['don_vi_nho'])): ?>
-                                    <div class="muted">
-                                        ĐVT:
-                                        <?= $salesEscape(
-                                            $product['don_vi_nho']
-                                        ) ?>
-                                    </div>
+                                    <div class="muted">ĐVT: <?= $salesEscape($product['don_vi_nho']) ?></div>
                                 <?php endif; ?>
                             </td>
-
-                            <td>
-                                <?= $salesFormatQuantity(
-                                    $availableStock
-                                ) ?>
-                            </td>
-
-                            <td>
-                                <input
-                                    type="number"
-                                    class="js-quantity"
-                                    name="items[<?= $productId ?>][so_luong]"
-                                    min="0"
-                                    max="<?= $salesEscape(
-                                        $availableStock
-                                    ) ?>"
-                                    step="0.001"
-                                    value="0"
-                                    aria-label="Số lượng bán"
-                                >
-                            </td>
-
-                            <td>
-                                <?= $salesFormatMoney($unitPrice) ?>
-                            </td>
-
-                            <td>
-                                <input
-                                    type="number"
-                                    class="js-discount"
-                                    name="items[<?= $productId ?>][chiet_khau_phan_tram]"
-                                    min="0"
-                                    max="100"
-                                    step="0.01"
-                                    value="0"
-                                    aria-label="Chiết khấu phần trăm"
-                                >
-                            </td>
-
-                            <td>
-                                <?= number_format(
-                                    $taxRate * 100,
-                                    2,
-                                    ',',
-                                    '.'
-                                ) ?>%
-                            </td>
-
-                            <td>
-                                <span class="line-total">—</span>
-                                <div
-                                    class="validation-error js-row-error"
-                                    hidden
-                                ></div>
-                            </td>
+                            <td><?= $salesFormatQuantity($availableStock) ?></td>
+                            <td><input type="number" class="js-quantity" name="items[<?= $productId ?>][so_luong]" min="0" max="<?= $salesEscape($availableStock) ?>" step="0.001" value="0" aria-label="Số lượng bán"></td>
+                            <td><?= $salesFormatMoney($unitPrice) ?></td>
+                            <td><input type="number" class="js-discount" name="items[<?= $productId ?>][chiet_khau_phan_tram]" min="0" max="100" step="0.01" value="0" aria-label="Chiết khấu phần trăm"></td>
+                            <td><?= number_format($taxRate * 100, 2, ',', '.') ?>%</td>
+                            <td><span class="line-total">—</span><div class="validation-error js-row-error" hidden></div></td>
+                            <td class="remove-cell"><button type="button" class="remove-product js-remove-product" aria-label="Bỏ chọn <?= $salesEscape($productName) ?>">Bỏ chọn</button></td>
                         </tr>
                     <?php endforeach; ?>
                 <?php endif; ?>
@@ -652,22 +549,9 @@ foreach ($warehouses as $warehouse) {
         </table>
     </div>
 
-    <div
-        class="stock-notice"
-        id="stock-notice"
-        role="alert"
-        hidden
-    >
+    <div class="stock-notice" id="stock-notice" role="alert" hidden>
         Số lượng yêu cầu vượt tồn khả dụng tại kho. Vui lòng điều chỉnh.
     </div>
-
-    <button
-        type="button"
-        class="button button-outline"
-        id="add-product-button"
-    >
-        + Thêm mặt hàng
-    </button>
 
     <!-- THANH TOAN VA TONG TIEN -->
     <div class="order-bottom">
@@ -703,6 +587,15 @@ foreach ($warehouses as $warehouse) {
                 >
                 Bán nợ hoàn toàn
             </label>
+
+            <div class="payment-amount">
+                <label for="receipt_method">Hình thức nhận tiền</label>
+                <select id="receipt_method" name="receipt_method">
+                    <option value="TIEN_MAT">Tiền mặt</option>
+                    <option value="CHUYEN_KHOAN">Chuyển khoản</option>
+                    <option value="KHAC">Khác</option>
+                </select>
+            </div>
 
             <div class="payment-amount">
                 <input
@@ -774,20 +667,20 @@ foreach ($warehouses as $warehouse) {
         </button>
 
         <button
-    type="submit"
-    class="button button-primary create-button"
-    id="create-order-button"
->
-    LẬP ĐƠN HÀNG
-</button>
+            type="submit"
+            class="button button-primary create-button"
+            id="create-order-button"
+        >
+            LẬP ĐƠN HÀNG
+        </button>
     </div>
 
     <p class="small-note">
-    Tổng tiền trên màn hình là giá trị xem trước.
-    Máy chủ sẽ kiểm tra lại dữ liệu trước khi lưu đơn hàng.
-</p>
-
-</form>
+        Tổng tiền trên màn hình chỉ là giá trị xem trước ở trình duyệt.
+        Máy chủ sẽ tự tính lại giá, thuế, chiết khấu, tồn kho và công nợ
+        trước khi ghi đơn hàng vào CSDL.
+    </p>
+    </form>
 </div>
 
 <script>
@@ -795,6 +688,27 @@ foreach ($warehouses as $warehouse) {
     'use strict';
 
     const customerSelect = document.getElementById('customer_id');
+    const customerData = <?= json_encode(array_values(array_map(static fn(array $customer): array => [
+        'id' => (int) ($customer['khach_hang_id'] ?? 0),
+        'code' => (string) ($customer['ma_khach_hang'] ?? ''),
+        'name' => (string) ($customer['ten_khach_hang'] ?? ''),
+        'creditLimit' => (float) ($customer['han_muc_no'] ?? 0),
+        'creditDays' => (int) ($customer['so_ngay_no'] ?? 0),
+    ], $customers)), JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_AMP | JSON_HEX_QUOT) ?>;
+    const customerPickerPanel = document.getElementById('customer-picker-panel');
+    const customerPickerToggle = document.getElementById('customer-picker-toggle');
+    const customerSearch = document.getElementById('customer-search');
+    const customerResults = document.getElementById('customer-search-results');
+    const customerSelected = document.getElementById('customer-selected');
+    let selectedCustomer = null;
+    const customerModeInputs = document.querySelectorAll('input[name="customer_type"]');
+    const existingCustomerPanel = document.getElementById('existing-customer-panel');
+    const newCustomerPanel = document.getElementById('new-customer-panel');
+    const newCustomerName = document.getElementById('new_customer_name');
+    const newCustomerPhone = document.getElementById('new_customer_phone');
+    const newCustomerCreditLimit = document.getElementById('new_customer_credit_limit');
+    const newCustomerCreditDays = document.getElementById('new_customer_credit_days');
+    let customerMode = 'existing';
 
     const creditDays = document.getElementById(
         'customer-credit-days'
@@ -823,27 +737,105 @@ foreach ($warehouses as $warehouse) {
     };
 
     function updateCustomerInfo() {
-        const option = customerSelect.options[
-            customerSelect.selectedIndex
-        ];
-
-        if (!option || !option.value) {
+        if (customerMode === 'external') {
+            const name = newCustomerName.value.trim();
+            creditDays.textContent = `${Number(newCustomerCreditDays.value || 0)} ngày`;
+            currentDebt.textContent = 'Khách hàng mới';
+            creditLimit.textContent = formatMoney(Number(newCustomerCreditLimit.value || 0));
+            customerSelected.hidden = !name;
+            customerSelected.textContent = name ? `Khách hàng mới đang nhập: ${name}` : 'Đang nhập khách hàng mới';
+            customerPickerToggle.textContent = '+ Tìm khách hàng nội bộ';
+            return;
+        }
+        if (!selectedCustomer) {
             creditDays.textContent = '—';
             currentDebt.textContent = 'Chưa tính';
             creditLimit.textContent = '—';
+            customerSelected.hidden = true;
+            customerSelected.textContent = 'Chưa chọn khách hàng.';
+            customerPickerToggle.textContent = '+ Chọn khách hàng';
             return;
         }
-
-        const days = Number(option.dataset.creditDays || 0);
-        const limit = Number(option.dataset.creditLimit || 0);
-
-        creditDays.textContent = days + ' ngày';
+        creditDays.textContent = Number(selectedCustomer.creditDays || 0) + ' ngày';
         currentDebt.textContent = 'Chưa tính';
-        creditLimit.textContent = formatMoney(limit);
+        creditLimit.textContent = formatMoney(Number(selectedCustomer.creditLimit || 0));
+        customerSelected.hidden = false;
+        customerSelected.textContent = `Đã chọn: ${selectedCustomer.name} (${selectedCustomer.code})`;
+        customerPickerToggle.textContent = '↻ Đổi khách hàng';
     }
 
+    function renderCustomerResults() {
+        const keyword = customerSearch.value.trim().toLocaleLowerCase('vi');
+        const candidates = customerData.filter(customer => {
+            if (selectedCustomer && Number(selectedCustomer.id) === Number(customer.id)) return false;
+            const haystack = `${customer.code} ${customer.name}`.toLocaleLowerCase('vi');
+            return !keyword || haystack.includes(keyword);
+        }).slice(0, 100);
+        customerResults.replaceChildren();
+        if (!candidates.length) {
+            const empty = document.createElement('div');
+            empty.className = 'customer-picker-empty';
+            empty.textContent = customerData.length ? 'Không tìm thấy khách hàng phù hợp.' : 'Chưa có khách hàng để chọn.';
+            customerResults.appendChild(empty);
+            return;
+        }
+        candidates.forEach(customer => {
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.className = 'customer-result';
+            const label = document.createElement('span');
+            label.textContent = `${customer.code} — ${customer.name}`;
+            const detail = document.createElement('small');
+            detail.textContent = `Hạn mức nợ: ${formatMoney(customer.creditLimit)} | Hạn nợ: ${customer.creditDays} ngày`;
+            label.appendChild(detail);
+            const action = document.createElement('strong');
+            action.textContent = 'Chọn';
+            button.append(label, action);
+            button.addEventListener('click', () => {
+                selectedCustomer = customer;
+                customerSelect.value = String(customer.id);
+                customerPickerPanel.classList.remove('open');
+                customerPickerToggle.setAttribute('aria-expanded', 'false');
+                updateCustomerInfo();
+                renderCustomerResults();
+            });
+            customerResults.appendChild(button);
+        });
+    }
+
+    customerPickerToggle.addEventListener('click', () => {
+        const isOpen = customerPickerPanel.classList.toggle('open');
+        customerPickerToggle.setAttribute('aria-expanded', String(isOpen));
+        if (isOpen) {
+            renderCustomerResults();
+            customerSearch.focus();
+        }
+    });
+    customerSearch.addEventListener('input', renderCustomerResults);
+    customerModeInputs.forEach(input => input.addEventListener('change', () => {
+        customerMode = input.value;
+        const isNew = customerMode === 'external';
+        existingCustomerPanel.classList.toggle('active', !isNew);
+        newCustomerPanel.classList.toggle('active', isNew);
+        customerSelect.value = '';
+        selectedCustomer = null;
+        customerPickerPanel.classList.remove('open');
+        customerPickerToggle.setAttribute('aria-expanded', 'false');
+        if (isNew) {
+            newCustomerName.required = true;
+            newCustomerPhone.required = true;
+        } else {
+            newCustomerName.required = false;
+            newCustomerPhone.required = false;
+        }
+        updateCustomerInfo();
+    }));
+    [newCustomerName, newCustomerPhone, newCustomerCreditLimit, newCustomerCreditDays].forEach(el => {
+        el.addEventListener('input', updateCustomerInfo);
+    });
+
     function calculatePreview() {
-        const rows = document.querySelectorAll('[data-product-row]');
+        const rows = document.querySelectorAll('[data-product-row][data-selected="true"]');
 
         let goodsTotal = 0;
         let discountTotal = 0;
@@ -968,7 +960,6 @@ foreach ($warehouses as $warehouse) {
             formatMoney(orderBalance);
     }
 
-    customerSelect.addEventListener('change', updateCustomerInfo);
 
     document.querySelectorAll(
         '.js-quantity, .js-discount'
@@ -985,25 +976,93 @@ foreach ($warehouses as $warehouse) {
 
     paymentInput.addEventListener('input', calculatePreview);
 
-    document.getElementById('add-product-button')
-        .addEventListener('click', () => {
-            const emptyQuantity = Array.from(
-                document.querySelectorAll('.js-quantity')
-            ).find((input) => Number(input.value || 0) === 0);
+    const picker = document.getElementById('product-picker');
+    const pickerToggle = document.getElementById('add-product-button');
+    const searchInput = document.getElementById('product-search');
+    const resultsBox = document.getElementById('product-search-results');
+    const allProductRows = Array.from(document.querySelectorAll('[data-product-row]'));
+    const selectedCount = document.getElementById('selected-product-count');
 
-            if (emptyQuantity) {
-                emptyQuantity.focus();
-                emptyQuantity.scrollIntoView({
-                    behavior: 'smooth',
-                    block: 'center'
-                });
-            } else {
-                alert(
-                    'Không còn dòng hàng nào có số lượng bằng 0. ' +
-                    'Danh sách hiện tại đã hiển thị các mặt hàng của kho.'
-                );
-            }
+    function updateSelectedRows() {
+        const selectedRows = allProductRows.filter(row => row.dataset.selected === 'true');
+        selectedRows.forEach((row, index) => {
+            row.hidden = false;
+            row.querySelector('.js-row-number').textContent = String(index + 1);
         });
+        allProductRows.filter(row => row.dataset.selected !== 'true').forEach(row => row.hidden = true);
+        selectedCount.textContent = `Đã chọn: ${selectedRows.length} mặt hàng`;
+        renderSearchResults();
+        calculatePreview();
+    }
+
+    function renderSearchResults() {
+        const keyword = searchInput.value.trim().toLocaleLowerCase('vi');
+        const candidates = allProductRows.filter(row => {
+            if (row.dataset.selected === 'true') return false;
+            const haystack = `${row.dataset.code || ''} ${row.dataset.name || ''}`.toLocaleLowerCase('vi');
+            return !keyword || haystack.includes(keyword);
+        }).slice(0, 100);
+
+        resultsBox.replaceChildren();
+        if (!candidates.length) {
+            const empty = document.createElement('div');
+            empty.className = 'picker-empty';
+            empty.textContent = allProductRows.length === 0
+                ? 'Kho chưa có mặt hàng để chọn.'
+                : 'Không tìm thấy mặt hàng phù hợp hoặc các kết quả đã được chọn.';
+            resultsBox.appendChild(empty);
+            return;
+        }
+
+        candidates.forEach(row => {
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.className = 'picker-result';
+            const label = document.createElement('span');
+            label.textContent = `${row.dataset.code} — ${row.dataset.name}`;
+            const detail = document.createElement('small');
+            detail.textContent = `Tồn: ${row.dataset.stock} | Giá: ${formatMoney(Number(row.dataset.price || 0))}`;
+            label.appendChild(detail);
+            const action = document.createElement('strong');
+            action.textContent = '+ Chọn';
+            button.append(label, action);
+            button.addEventListener('click', () => {
+                row.dataset.selected = 'true';
+                const quantity = row.querySelector('.js-quantity');
+                quantity.value = Number(row.dataset.stock || 0) >= 1 ? '1' : String(row.dataset.stock || '0');
+                row.querySelector('.js-discount').value = '0';
+                updateSelectedRows();
+                searchInput.focus();
+            });
+            resultsBox.appendChild(button);
+        });
+    }
+
+    pickerToggle.addEventListener('click', () => {
+        const isOpen = picker.classList.toggle('open');
+        pickerToggle.setAttribute('aria-expanded', String(isOpen));
+        pickerToggle.textContent = isOpen ? '− Đóng tìm mặt hàng' : '+ Thêm mặt hàng';
+        if (isOpen) {
+            renderSearchResults();
+            searchInput.focus();
+        }
+    });
+    searchInput.addEventListener('input', renderSearchResults);
+
+    allProductRows.forEach(row => {
+        row.querySelector('.js-remove-product').addEventListener('click', () => {
+            row.dataset.selected = 'false';
+            row.querySelector('.js-quantity').value = '0';
+            row.querySelector('.js-discount').value = '0';
+            updateSelectedRows();
+        });
+        row.querySelectorAll('.js-quantity, .js-discount').forEach(input => {
+            input.addEventListener('input', calculatePreview);
+            input.addEventListener('change', calculatePreview);
+        });
+    });
+    renderSearchResults();
+    updateSelectedRows();
 
     document.getElementById('cancel-order-button')
         .addEventListener('click', () => {
@@ -1012,6 +1071,20 @@ foreach ($warehouses as $warehouse) {
             }
 
             customerSelect.value = '';
+            selectedCustomer = null;
+            customerSearch.value = '';
+            customerMode = 'existing';
+            document.querySelector('input[name="customer_type"][value="existing"]').checked = true;
+            existingCustomerPanel.classList.add('active');
+            newCustomerPanel.classList.remove('active');
+            [newCustomerName, newCustomerPhone].forEach(el => { el.value = ''; el.required = false; });
+            document.getElementById('new_customer_email').value = '';
+            document.getElementById('new_customer_address').value = '';
+            newCustomerCreditLimit.value = '0';
+            newCustomerCreditDays.value = '0';
+            updateCustomerInfo();
+            allProductRows.forEach(row => { row.dataset.selected = 'false'; row.hidden = true; });
+            updateSelectedRows();
 
             document.querySelectorAll('.js-quantity').forEach((input) => {
                 input.value = '0';
@@ -1031,69 +1104,88 @@ foreach ($warehouses as $warehouse) {
             calculatePreview();
         });
 
+    document.getElementById('create-order-button')
+        .addEventListener('click', (event) => {
+            if (customerMode === 'existing' && !customerSelect.value) {
+                alert('Vui lòng chọn một khách hàng nội bộ.');
+                customerPickerPanel.classList.add('open');
+                customerPickerToggle.setAttribute('aria-expanded', 'true');
+                customerSearch.focus();
+                event.preventDefault();
+                return;
+            }
+            if (customerMode === 'external') {
+                if (!newCustomerName.value.trim() || !newCustomerPhone.value.trim()) {
+                    alert('Vui lòng nhập tên và số điện thoại khách hàng mới.');
+                    (!newCustomerName.value.trim() ? newCustomerName : newCustomerPhone).focus();
+                    event.preventDefault();
+                return;
+                }
+                if (!newCustomerCreditLimit.checkValidity() || !newCustomerCreditDays.checkValidity()) {
+                    alert('Hạn mức nợ hoặc số ngày nợ không hợp lệ.');
+                    event.preventDefault();
+                return;
+                }
+            }
+
+            const selectedItems = Array.from(
+                document.querySelectorAll('[data-product-row][data-selected="true"] .js-quantity')
+            ).filter((input) => Number(input.value || 0) > 0);
+
+            if (selectedItems.length === 0) {
+                alert('Vui lòng nhập số lượng cho ít nhất một mặt hàng.');
+                event.preventDefault();
+                return;
+            }
+
+            const invalidQuantity = selectedItems.some((input) => {
+                const quantity = Number(input.value || 0);
+                const max = Number(input.max || 0);
+                return !Number.isFinite(quantity) || quantity <= 0 || quantity > max;
+            });
+
+            if (invalidQuantity) {
+                alert('Có mặt hàng có số lượng không hợp lệ hoặc vượt tồn khả dụng.');
+                event.preventDefault();
+                return;
+            }
+
+            const paymentMethod = document.querySelector(
+                'input[name="payment_method"]:checked'
+            )?.value || 'partial';
+            const paymentValue = Number(paymentInput.value || 0);
+
+            if (paymentMethod === 'partial' &&
+                (!Number.isFinite(paymentValue) || paymentValue <= 0)) {
+                alert('Thanh toán một phần phải lớn hơn 0.');
+                paymentInput.focus();
+                event.preventDefault();
+                return;
+            }
+
+            if (paymentWarning.hidden === false) {
+                alert('Số tiền thanh toán không được vượt tổng tiền đơn hàng.');
+                paymentInput.focus();
+                event.preventDefault();
+                return;
+            }
+        });
+
     const orderForm = document.getElementById('sales-order-form');
+    orderForm.addEventListener('submit', (event) => {
+        if (!orderForm.checkValidity()) {
+            event.preventDefault();
+            orderForm.reportValidity();
+            return;
+        }
 
-orderForm.addEventListener('submit', (event) => {
-    calculatePreview();
-
-    if (!customerSelect.value) {
-        event.preventDefault();
-        alert('Vui lòng chọn khách hàng.');
-        customerSelect.focus();
-        return;
-    }
-
-    const selectedItems = Array.from(
-        document.querySelectorAll('.js-quantity')
-    ).filter((input) => Number(input.value || 0) > 0);
-
-    if (selectedItems.length === 0) {
-        event.preventDefault();
-        alert('Vui lòng nhập số lượng cho ít nhất một mặt hàng.');
-        return;
-    }
-
-    const invalidQuantity = selectedItems.some((input) => {
-        const quantity = Number(input.value || 0);
-        const stock = Number(input.max || 0);
-
-        return quantity > stock || !input.checkValidity();
+        const submitButton = document.getElementById('create-order-button');
+        submitButton.disabled = true;
+        submitButton.textContent = 'ĐANG GỬI...';
     });
 
-    if (invalidQuantity) {
-        event.preventDefault();
-        alert('Có mặt hàng vượt tồn khả dụng hoặc có số lượng không hợp lệ.');
-        return;
-    }
-
-    const paymentMethod = document.querySelector(
-        'input[name="payment_method"]:checked'
-    )?.value;
-
-    if (
-        paymentMethod === 'partial'
-        && Number(paymentInput.value || 0) <= 0
-    ) {
-        event.preventDefault();
-        alert('Vui lòng nhập số tiền thanh toán lớn hơn 0.');
-        paymentInput.focus();
-        return;
-    }
-
-    if (!paymentWarning.hidden) {
-        event.preventDefault();
-        alert('Số tiền thanh toán không được vượt tổng tiền đơn hàng.');
-        paymentInput.focus();
-        return;
-    }
-
-    if (!orderForm.reportValidity()) {
-        event.preventDefault();
-        return;
-    }
-});
-
     updateCustomerInfo();
+    renderCustomerResults();
     calculatePreview();
 })();
 </script>

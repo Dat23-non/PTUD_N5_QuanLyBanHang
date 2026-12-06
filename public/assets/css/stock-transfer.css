@@ -1,3 +1,17 @@
+.st-page { max-width: 1500px; margin: 0 auto; position: relative; }
+.st-status-tabs { display: flex; gap: 8px; flex-wrap: wrap; margin: 12px 0; }
+.st-status-tabs [aria-current="page"] { outline: 2px solid var(--color-primary); }
+/* Chỉ trang chuyển kho: đặt footer bên dưới nội dung trong layout dùng chung. */
+.app-shell:has(.st-page) { display: grid; grid-template-columns: 258px minmax(0, 1fr); }
+.app-shell:has(.st-page) > .sidebar { grid-row: 1 / 3; }
+.app-shell:has(.st-page) > .main-content, .app-shell:has(.st-page) > .app-footer { grid-column: 2; }
+.st-page .panel { margin-bottom: 12px; min-width: 0; }
+.st-page .st-step { display: inline-grid; place-items: center; width: 27px; height: 27px; margin-right: 8px; border-radius: 8px; background: #eef2ff; color: var(--color-primary); font-size: .85rem; }
+.st-fields { display: grid; grid-template-columns: 1fr 1.3fr 1fr; gap: 18px; }
+.st-fields label { display: block; margin: 0 0 7px; }
+.st-fields small { display: block; margin-top: 6px; }
+.st-fields .st-full { grid-column: 1 / -1; }
+
 .st-page input[readonly] { background: #f4f6fb; color: var(--color-muted); }
 .st-page .st-required { color: #b42318; }
 .st-page .st-number { text-align: right; font-variant-numeric: tabular-nums; }

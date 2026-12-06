@@ -12,6 +12,8 @@ Trong mục **Chuyển kho**, dùng **Lập phiếu** để lưu nháp hoặc **
 
 ### Đăng nhập chung và khởi tạo máy mới
 
+### Đăng nhập chung và khởi tạo máy mới
+
 Đã bỏ bộ chọn tài khoản local. File `config/stock-transfer.local.php` không còn được đọc. Dùng trang `index.php?page=login` với mật khẩu thật lưu dưới dạng hash trong DB. Phiên dùng khóa `tai_khoan_id` chung; người lập phiếu được lấy từ phiên này.
 
 Sau khi pull/merge, bật MySQL và chạy trong thư mục dự án (đổi đường dẫn PHP theo máy):
@@ -26,7 +28,11 @@ Tài khoản đã tồn tại: giữ mật khẩu và NPP, kiểm tra quyền th
 
 Ví dụ: `php scripts/setup-stock-transfer.php test-warehouse NPP001`. Tồn đầu kỳ 100 chỉ thêm vào dòng chưa tồn tại, phục vụ đồ án; không thay thế chứng từ nhập hàng thực tế. Giá chuyển kho vẫn nhập trên từng dòng.
 
-Kho nhận cần có phân công khu vực hiệu lực vào ngày chuyển. Sau khi đổi kho gửi hoặc ngày chuyển, bấm **Cập nhật kho và hàng**. Mục **Tìm kiếm** hiển thị tối đa 200 phiếu khớp bộ lọc.
+### Danh sách và trạng thái
+
+Đầu tab Chuyển kho hiển thị tối đa 200 phiếu mới nhất trong NPP của tài khoản; có bộ lọc Tất cả/Nháp/Đã duyệt/Đã hủy và liên kết xem chi tiết. “Đã duyệt” hiển thị giá trị DB `DA_XAC_NHAN`; chưa có thao tác duyệt trong lần thay đổi này. Lưu nháp ghi header và detail trong transaction, redirect đến chi tiết, và phiếu xuất hiện lại trong danh sách sau khi tải trang.
+
+Các route `login` và `stock-transfer`, cùng liên kết đăng nhập ở sidebar, cần được người tích hợp review. Nếu dự án chung đã có AuthController khác, tích hợp session `tai_khoan_id` với hệ thống đó thay vì tạo cơ chế đăng nhập song song.
 
 ## Quyết định nghiệp vụ tạm thời
 

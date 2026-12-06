@@ -69,8 +69,21 @@ final class SalesOrderController extends Controller
                 . 'Vui lòng kiểm tra cấu hình database.';
         }
 
+        if (
+            !isset($_SESSION['sales_order_csrf'])
+            || !is_string($_SESSION['sales_order_csrf'])
+            || $_SESSION['sales_order_csrf'] === ''
+        ) {
+            $_SESSION['sales_order_csrf'] = bin2hex(random_bytes(32));
+        }
+
+        $flashMessage = $_SESSION['sales_order_flash'] ?? null;
+        unset($_SESSION['sales_order_flash']);
+
         $this->view('sales/create-order.php', [
             'pageTitle' => 'Lập đơn hàng bán',
+            'csrfToken' => $_SESSION['sales_order_csrf'],
+            'flashMessage' => $flashMessage,
             'customers' => $customers,
             'warehouses' => $warehouses,
             'products' => $products,
@@ -116,10 +129,31 @@ final class SalesOrderController extends Controller
                 );
             }
 
-            $customerId = $this->readPositiveInt(
-                $_POST['customer_id'] ?? null,
-                'Vui lòng chọn khách hàng.'
-            );
+            $customerType = $_POST['customer_type'] ?? 'existing';
+
+            if (!is_string($customerType)) {
+                throw new DomainException('Loại khách hàng không hợp lệ.');
+            }
+
+            $externalCustomer = null;
+            $customerId = 0;
+
+            if ($customerType === 'existing') {
+                $customerId = $this->readPositiveInt(
+                    $_POST['customer_id'] ?? null,
+                    'Vui lòng chọn khách hàng.'
+                );
+            } elseif ($customerType === 'external') {
+                $externalCustomer = $_POST['external_customer'] ?? null;
+
+                if (!is_array($externalCustomer)) {
+                    throw new DomainException(
+                        'Thông tin khách hàng bên ngoài không hợp lệ.'
+                    );
+                }
+            } else {
+                throw new DomainException('Loại khách hàng không hợp lệ.');
+            }
 
             $warehouseId = $this->readPositiveInt(
                 $_POST['warehouse_id'] ?? null,
@@ -167,7 +201,8 @@ final class SalesOrderController extends Controller
                 $items,
                 $paymentMethod,
                 (float) $paymentValue,
-                $receiptMethod
+                $receiptMethod,
+                $externalCustomer
             );
 
             $message = 'Lập đơn hàng thành công: '

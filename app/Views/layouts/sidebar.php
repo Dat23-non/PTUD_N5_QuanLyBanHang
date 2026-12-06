@@ -4,6 +4,7 @@
     <nav class="sidebar-nav" aria-label="Điều hướng chính">
         <a href="index.php?page=dashboard">Tổng quan</a>
         <a href="index.php?page=sales-order">Lập đơn hàng bán</a>
+        <a href="index.php?page=sales-order-search">Tìm kiếm đơn hàng</a>
         <a href="index.php?page=payment-reconciliation">Phiếu thu / đối soát</a>
         <a href="index.php?page=stock-transfer">Chuyển kho</a>
         <a href="index.php?page=stock-receipt">Nhập kho</a>
