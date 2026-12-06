@@ -107,6 +107,74 @@ final class SalesOrder
         return $stmt->fetchAll(PDO::FETCH_ASSOC);
     }
 
+    public function searchProductsWithStock(
+        int $warehouseId,
+        string $keyword,
+        int $limit = 20
+    ): array {
+        if ($warehouseId <= 0) {
+            return [];
+        }
+
+        $keyword = trim($keyword);
+
+        if ($keyword === '') {
+            return [];
+        }
+
+        $limit = max(1, min($limit, 50));
+
+        $sql = "
+            SELECT
+                h.hang_hoa_id,
+                h.ma_hang,
+                h.ten_hang,
+                h.gia_si,
+                h.gia_le,
+                h.thue_suat,
+                h.don_vi_nho_id,
+                dvt_nho.ten_don_vi AS don_vi_nho,
+                h.don_vi_lon_id,
+                dvt_lon.ten_don_vi AS don_vi_lon,
+                h.ty_le_quy_doi,
+                COALESCE(tk.so_luong_ton, 0) AS so_luong_ton,
+                COALESCE(tk.so_luong_giu_cho, 0) AS so_luong_giu_cho,
+                GREATEST(
+                    COALESCE(tk.so_luong_ton, 0)
+                    - COALESCE(tk.so_luong_giu_cho, 0),
+                    0
+                ) AS so_luong_kha_dung
+            FROM hang_hoa AS h
+            INNER JOIN don_vi_tinh AS dvt_nho
+                ON dvt_nho.don_vi_tinh_id = h.don_vi_nho_id
+            LEFT JOIN don_vi_tinh AS dvt_lon
+                ON dvt_lon.don_vi_tinh_id = h.don_vi_lon_id
+            LEFT JOIN ton_kho AS tk
+                ON tk.hang_hoa_id = h.hang_hoa_id
+                AND tk.kho_id = :kho_id
+            WHERE h.trang_thai = 'DANG_KINH_DOANH'
+            AND (
+                h.ma_hang LIKE :keyword_ma
+                OR h.ten_hang LIKE :keyword_ten
+            )
+            ORDER BY h.ten_hang
+            LIMIT {$limit}
+        ";
+
+        $stmt = $this->pdo->prepare($sql);
+
+        $search = '%' . $keyword . '%';
+
+        $stmt->execute([
+            'kho_id' => $warehouseId,
+            'keyword_ma' => $search,
+            'keyword_ten' => $search,
+        ]);
+
+        return $stmt->fetchAll(PDO::FETCH_ASSOC);
+    }
+
+
     public function createOrder(
         int $accountId,
         int $customerId,
@@ -114,12 +182,14 @@ final class SalesOrder
         array $postedItems,
         string $paymentMethod,
         float $postedPaymentAmount,
-        string $receiptMethod = 'TIEN_MAT'
+        string $receiptMethod = 'TIEN_MAT',
+        ?array $externalCustomer = null
     ): array {
         if (
             $accountId <= 0
-            || $customerId <= 0
             || $warehouseId <= 0
+            || ($externalCustomer === null && $customerId <= 0)
+            || ($externalCustomer !== null && $customerId !== 0)
         ) {
             throw new DomainException(
                 'Thông tin tài khoản, khách hàng hoặc kho không hợp lệ.'
@@ -162,7 +232,13 @@ final class SalesOrder
 
         try {
             $actor = $this->getSalesActor($accountId);
+
+            if ($externalCustomer !== null) {
+                $customerId = $this->createExternalCustomer($externalCustomer);
+            }
+
             $customer = $this->getActiveCustomerForUpdate($customerId);
+
             $this->assertActiveWarehouse($warehouseId);
 
             $validatedLines = [];
@@ -683,4 +759,140 @@ final class SalesOrder
             . '-'
             . strtoupper(bin2hex(random_bytes(3)));
     }
+    
+    private function createExternalCustomer(array $data): int
+    {
+        foreach ([
+            'ten_khach_hang',
+            'dien_thoai',
+            'dia_chi',
+            'email',
+            'han_muc_no',
+            'so_ngay_no'
+        ] as $field) {
+            if (
+                isset($data[$field])
+                && !is_scalar($data[$field])
+            ) {
+                throw new DomainException(
+                    'Thông tin khách hàng không hợp lệ.'
+                );
+            }
+        }
+
+        $name = trim((string) ($data['ten_khach_hang'] ?? ''));
+        $phone = trim((string) ($data['dien_thoai'] ?? ''));
+        $address = trim((string) ($data['dia_chi'] ?? ''));
+        $email = trim((string) ($data['email'] ?? ''));
+
+        $creditLimitRaw = $data['han_muc_no'] ?? '0';
+        $creditDaysRaw = $data['so_ngay_no'] ?? '0';
+
+        if (
+            !is_numeric((string) $creditLimitRaw)
+            || !is_numeric((string) $creditDaysRaw)
+        ) {
+            throw new DomainException(
+                'Hạn mức nợ hoặc số ngày nợ không hợp lệ.'
+            );
+        }
+
+        $creditLimit = (float) $creditLimitRaw;
+        $creditDays = filter_var(
+            (string) $creditDaysRaw,
+            FILTER_VALIDATE_INT
+        );
+
+        if (
+            !is_finite($creditLimit)
+            || $creditLimit < 0
+            || $creditDays === false
+            || $creditDays < 0
+            || $creditDays > 65535
+        ) {
+            throw new DomainException(
+                'Hạn mức nợ hoặc số ngày nợ không hợp lệ.'
+            );
+        }
+
+        if ($name === '') {
+            throw new DomainException(
+                'Vui lòng nhập tên khách hàng.'
+            );
+        }
+
+        if (mb_strlen($name, 'UTF-8') > 180) {
+            throw new DomainException(
+                'Tên khách hàng không được vượt quá 180 ký tự.'
+            );
+        }
+
+        if (mb_strlen($phone, 'UTF-8') > 30) {
+            throw new DomainException(
+                'Số điện thoại không được vượt quá 30 ký tự.'
+            );
+        }
+
+        if (mb_strlen($address, 'UTF-8') > 255) {
+            throw new DomainException(
+                'Địa chỉ không được vượt quá 255 ký tự.'
+            );
+        }
+
+        if (
+            $email !== ''
+            && (
+                mb_strlen($email, 'UTF-8') > 150
+                || !filter_var($email, FILTER_VALIDATE_EMAIL)
+            )
+        ) {
+            throw new DomainException(
+                'Địa chỉ email không hợp lệ.'
+            );
+        }
+
+        $customerCode = 'KH'
+            . date('ymd')
+            . strtoupper(bin2hex(random_bytes(4)));
+
+        $sql = "
+            INSERT INTO khach_hang (
+                ma_khach_hang,
+                ten_khach_hang,
+                dia_chi,
+                dien_thoai,
+                email,
+                han_muc_no,
+                so_ngay_no,
+                ghi_chu,
+                trang_thai
+            ) VALUES (
+                :ma_khach_hang,
+                :ten_khach_hang,
+                :dia_chi,
+                :dien_thoai,
+                :email,
+                :han_muc_no,
+                :so_ngay_no,
+                :ghi_chu,
+                'HOAT_DONG'
+            )
+        ";
+
+        $stmt = $this->pdo->prepare($sql);
+
+        $stmt->execute([
+            'ma_khach_hang' => $customerCode,
+            'ten_khach_hang' => $name,
+            'dia_chi' => $address !== '' ? $address : null,
+            'dien_thoai' => $phone !== '' ? $phone : null,
+            'email' => $email !== '' ? $email : null,
+            'han_muc_no' => $creditLimit,
+            'so_ngay_no' => $creditDays,
+            'ghi_chu' => 'Khách hàng mới được tạo khi lập đơn hàng.',
+        ]);
+
+        return (int) $this->pdo->lastInsertId();
+    }
+
 }
