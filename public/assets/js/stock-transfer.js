@@ -7,6 +7,8 @@
     const saveButton = document.getElementById('st-save');
     const saveAvailable = !saveButton.disabled;
     const errorBox = document.getElementById('st-client-error');
+    const loadedSource = form.elements.source_id.value;
+    const loadedDate = form.elements.transfer_date.value;
     const moneyFormat = new Intl.NumberFormat('vi-VN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
     const numberFormat = new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 3 });
     let nextIndex = body.rows.length;
@@ -64,6 +66,16 @@
     form.addEventListener('change', () => { dirty = true; recalculate(); });
     form.addEventListener('submit', (event) => {
         if (submitting) { event.preventDefault(); return; }
+        if (event.submitter?.name === 'reload_warehouses') {
+            submitting = true;
+            return;
+        }
+        if (form.elements.source_id.value !== loadedSource || form.elements.transfer_date.value !== loadedDate) {
+            event.preventDefault();
+            errorBox.textContent = 'Bấm Cập nhật kho và hàng sau khi đổi kho gửi hoặc ngày chuyển.';
+            errorBox.hidden = false;
+            return;
+        }
         recalculate();
         if (!body.rows.length) {
             event.preventDefault();
@@ -84,6 +96,8 @@
     window.addEventListener('beforeunload', (event) => {
         if (dirty && !submitting) { event.preventDefault(); event.returnValue = ''; }
     });
-    window.addEventListener('pageshow', () => { submitting = false; saveButton.disabled = !saveAvailable; saveButton.textContent = 'Lưu nháp'; });
+    const saveLabel = saveButton.textContent;
+    window.addEventListener('pageshow', () => { submitting = false; saveButton.disabled = !saveAvailable; saveButton.textContent = saveLabel; });
     recalculate();
 })();
+document.querySelector('[data-st-print]')?.addEventListener('click', () => window.print());
